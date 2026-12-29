@@ -1,0 +1,17 @@
+# Real printer configuration: LAN addresses, serial numbers and access codes.
+# Never commit this file.
+config.json
+.env
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# Local history database and camera snapshots
+*.db
+snapshots/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/

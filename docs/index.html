@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bambu Fleet Dashboard — Demo</title>
+<meta name="description" content="Local-first dashboard for monitoring a fleet of Bambu Lab A1 printers over MQTT. Demo with simulated data.">
+<style>
+  :root{
+    --bg:#0e1113; --surface:#171c1f; --surface-2:#1e2529; --border:#2a3338;
+    --text:#eef3f1; --muted:#9fb0a8; --accent:#00c853; --accent-soft:rgba(0,200,83,.14);
+    --amber:#ffb300; --amber-soft:rgba(255,179,0,.13); --grey:#8a979e; --grey-soft:rgba(138,151,158,.14);
+    --radius:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:24px;max-width:1180px;margin:0 auto}
+  header{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px 16px;margin-bottom:6px}
+  h1{font-size:1.55rem;font-weight:650;letter-spacing:-.02em}
+  .demo-badge{background:var(--accent-soft);color:var(--accent);border:1px solid rgba(0,200,83,.4);
+    font-size:.78rem;padding:3px 10px;border-radius:999px}
+  .subtitle{color:var(--muted);font-size:.95rem;margin-bottom:20px}
+  .lang-toggle{margin-left:auto;display:flex;border:1px solid var(--border);border-radius:999px;overflow:hidden}
+  .lang-toggle button{background:transparent;color:var(--muted);border:0;padding:5px 14px;font-size:.85rem;cursor:pointer}
+  .lang-toggle button.active{background:var(--accent-soft);color:var(--accent)}
+  .summary{display:flex;flex-wrap:wrap;gap:8px 22px;color:var(--muted);font-size:.92rem;margin-bottom:18px}
+  .summary b{color:var(--text);font-weight:600}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;gap:14px}
+  .card-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+  .printer-name{font-size:1.12rem;font-weight:650}
+  .printer-model{color:var(--muted);font-size:.85rem}
+  .status{font-size:.85rem;font-weight:600;white-space:nowrap}
+  .status.printing{color:var(--accent)}
+  .status.paused{color:var(--amber)}
+  .status.idle{color:var(--grey)}
+  .snapshot{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;
+    aspect-ratio:16/8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--muted)}
+  .snapshot svg{width:44%;max-width:190px;height:auto}
+  .snapshot span{font-size:.78rem}
+  .file{font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .file small{display:block;color:var(--muted);font-size:.8rem;margin-top:2px}
+  .progress-row{display:flex;align-items:center;gap:12px}
+  .bar{flex:1;height:10px;background:var(--surface-2);border-radius:999px;overflow:hidden}
+  .bar>i{display:block;height:100%;border-radius:999px;background:var(--accent);transition:width 1s linear}
+  .bar.paused>i{background:var(--amber)}
+  .bar.idle>i{background:var(--grey)}
+  .pct{font-size:1.05rem;font-weight:650;min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
+  .meta{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .meta div{background:var(--surface-2);border-radius:10px;padding:9px 11px}
+  .meta small{display:block;color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px}
+  .meta strong{font-size:.98rem;font-weight:600;font-variant-numeric:tabular-nums}
+  .ams{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.85rem}
+  .slot{width:26px;height:26px;border-radius:8px;border:2px solid var(--border);position:relative}
+  .slot.active{border-color:var(--accent)}
+  footer{color:var(--muted);font-size:.85rem;margin-top:22px;line-height:1.55}
+  @media (max-width:560px){body{padding:16px}.grid{grid-template-columns:1fr}.meta{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Bambu Fleet Dashboard</h1>
+  <span class="demo-badge" id="demoBadge">Demo mode · simulated data</span>
+  <nav class="lang-toggle" aria-label="Language / Idioma">
+    <button type="button" data-lang="pt" onclick="setLang('pt')">PT</button>
+    <button type="button" data-lang="en" onclick="setLang('en')">EN</button>
+  </nav>
+</header>
+<p class="subtitle" id="subtitle"></p>
+
+<div class="summary" id="summary" aria-live="polite"></div>
+<main class="grid" id="grid"></main>
+
+<footer id="footer"></footer>
+
+<script>
+"use strict";
+// Simulated fleet. In the real deployment this state comes from the local
+// collector, which subscribes to each printer's MQTT status topic.
+const printers = [
+  { id:"combo", name:"Combo", model:"Bambu Lab A1 · AMS lite", status:"printing",
+    file:"cyber-bee-plate.gcode", noteKey:"pla020",
+    progress:68, layer:214, layers:312, etaMin:72, nozzle:220, nozzleTarget:220, bed:60, bedTarget:60,
+    ams:[{color:"#f5c518",colorKey:"yellow"},{color:"#20242a",colorKey:"black"},
+         {color:"#e8e8e8",colorKey:"white"},{color:"#2e7de1",colorKey:"blue"}], activeSlot:0 },
+  { id:"a1-2", name:"A1-2", model:"Bambu Lab A1", status:"printing",
+    file:"phone-stand-v3.gcode", noteKey:"petg024",
+    progress:34, layer:96, layers:282, etaMin:118, nozzle:245, nozzleTarget:245, bed:70, bedTarget:70 },
+  { id:"a1-3", name:"A1-3", model:"Bambu Lab A1", status:"paused",
+    file:"storage-box-lid.gcode", noteKey:"pausedUser",
+    progress:81, layer:162, layers:200, etaMin:26, nozzle:148, nozzleTarget:0, bed:52, bedTarget:60 },
+  { id:"a1-4", name:"A1-4", model:"Bambu Lab A1", status:"idle",
+    fileKey:"ready", noteKey:"lastFinished",
+    progress:0, layer:0, layers:0, etaMin:0, nozzle:24, nozzleTarget:0, bed:25, bedTarget:0 }
+];
+
+const i18n = {
+  en:{ title:"Bambu Fleet Dashboard — Demo", badge:"Demo mode · simulated data",
+    subtitle:"Four Bambu Lab A1 printers monitored locally over MQTT — no cloud required.",
+    printing:"printing", paused:"paused", idle:"idle", updated:"Updated",
+    statusPrinting:"● Printing", statusPaused:"● Paused", statusIdle:"● Idle",
+    snapshot:"Camera snapshot · simulated", layer:"Layer", timeLeft:"Time left",
+    nozzleBed:"Nozzle / Bed", ready:"Ready to print",
+    pla020:"PLA · 0.20 mm layer height", petg024:"PETG · 0.24 mm layer height",
+    pausedUser:"Paused by user", lastFinished:"Last job finished 42 min ago",
+    justFinished:"Last job just finished", slot:"Slot",
+    yellow:"Yellow PLA", black:"Black PLA", white:"White PLA", blue:"Blue PLA",
+    footer:"This is a public demo with simulated printers. The real dashboard runs on a home computer, reads each printer over the local network (LAN mode + MQTT) and never sends printer data to the cloud." },
+  pt:{ title:"Painel da Frota Bambu — Demonstração", badge:"Modo demonstração · dados simulados",
+    subtitle:"Quatro impressoras Bambu Lab A1 monitoradas localmente via MQTT — sem depender da nuvem.",
+    printing:"imprimindo", paused:"pausada(s)", idle:"ociosa(s)", updated:"Atualizado às",
+    statusPrinting:"● Imprimindo", statusPaused:"● Pausada", statusIdle:"● Ociosa",
+    snapshot:"Foto da câmera · simulada", layer:"Camada", timeLeft:"Tempo restante",
+    nozzleBed:"Bico / Mesa", ready:"Pronta para imprimir",
+    pla020:"PLA · camada de 0,20 mm", petg024:"PETG · camada de 0,24 mm",
+    pausedUser:"Pausada pelo usuário", lastFinished:"Último trabalho terminou há 42 min",
+    justFinished:"Último trabalho acabou de terminar", slot:"Posição",
+    yellow:"PLA amarelo", black:"PLA preto", white:"PLA branco", blue:"PLA azul",
+    footer:"Esta é uma demonstração pública com impressoras simuladas. O painel de verdade roda num computador em casa, lê cada impressora pela rede local (modo LAN + MQTT) e nunca envia dados das impressoras para a nuvem." }
+};
+
+// Language: saved choice wins; otherwise follow the browser language.
+let lang = "en";
+try{
+  lang = localStorage.getItem("bambu-fleet-lang") || sessionStorage.getItem("bambu-fleet-lang")
+      || ((navigator.language||"en").toLowerCase().startsWith("pt") ? "pt" : "en");
+}catch(e){ /* storage unavailable (e.g. strict privacy mode): keep default */ }
+if(!i18n[lang]) lang = "en";
+const t = key => i18n[lang][key];
+
+function setLang(next){
+  lang = i18n[next] ? next : "en";
+  try{
+    localStorage.setItem("bambu-fleet-lang", lang);
+    sessionStorage.setItem("bambu-fleet-lang", lang);
+  }catch(e){ /* choice still applies to this page view */ }
+  render();
+}
+
+function fmtEta(min){
+  if(!min) return "—";
+  const h = Math.floor(min/60), m = Math.round(min%60);
+  return h ? h+"h "+String(m).padStart(2,"0")+"m" : m+"m";
+}
+function printerSvg(p){
+  const color = p.status==="printing" ? "#00c853" : p.status==="paused" ? "#ffb300" : "#8a979e";
+  const headX = 30 + (p.progress/100)*140;
+  return `<svg viewBox="0 0 200 110" role="img" aria-label="${t("snapshot")} — ${p.name}">
+    <rect x="18" y="14" width="164" height="8" rx="4" fill="#39434a"/>
+    <rect x="24" y="22" width="8" height="66" rx="3" fill="#39434a"/>
+    <rect x="168" y="22" width="8" height="66" rx="3" fill="#39434a"/>
+    <rect x="${headX}" y="26" width="26" height="20" rx="4" fill="${color}"/>
+    <path d="M${headX+13} 46 l-5 10 h10 z" fill="${color}"/>
+    <rect x="34" y="88" width="132" height="7" rx="3" fill="#4a565e"/>
+    <rect x="78" y="${88-Math.max(4,p.progress*0.34)}" width="44" height="${Math.max(4,p.progress*0.34)}" rx="2" fill="${color}" opacity=".55"/>
+  </svg>`;
+}
+function cardHtml(p){
+  const statusText = { printing:t("statusPrinting"), paused:t("statusPaused"), idle:t("statusIdle") }[p.status];
+  const ams = p.ams ? `<div class="ams">AMS ${p.ams.map((s,i)=>
+    `<span class="slot${i===p.activeSlot?" active":""}" style="background:${s.color}" title="${t("slot")} ${i+1}: ${t(s.colorKey)}"></span>`).join("")}
+    <span>${t(p.ams[p.activeSlot].colorKey)}</span></div>` : "";
+  return `<article class="card" aria-label="${p.name}, ${statusText}">
+    <div class="card-head">
+      <div><div class="printer-name">${p.name}</div><div class="printer-model">${p.model}</div></div>
+      <div class="status ${p.status}">${statusText}</div>
+    </div>
+    <div class="snapshot">${printerSvg(p)}<span>${t("snapshot")}</span></div>
+    <div class="file">${p.fileKey ? t(p.fileKey) : p.file}<small>${t(p.noteKey)}</small></div>
+    <div class="progress-row">
+      <div class="bar ${p.status}"><i style="width:${p.progress}%"></i></div>
+      <div class="pct">${Math.floor(p.progress)}%</div>
+    </div>
+    <div class="meta">
+      <div><small>${t("layer")}</small><strong>${p.layers ? p.layer+" / "+p.layers : "—"}</strong></div>
+      <div><small>${t("timeLeft")}</small><strong>${fmtEta(p.etaMin)}</strong></div>
+      <div><small>${t("nozzleBed")}</small><strong>${Math.round(p.nozzle)}° / ${Math.round(p.bed)}°</strong></div>
+    </div>
+    ${ams}
+  </article>`;
+}
+function render(){
+  document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
+  document.title = t("title");
+  document.getElementById("demoBadge").textContent = t("badge");
+  document.getElementById("subtitle").textContent = t("subtitle");
+  document.getElementById("footer").textContent = t("footer");
+  document.querySelectorAll(".lang-toggle button").forEach(b=>{
+    const active = b.dataset.lang === lang;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-pressed", active);
+  });
+  document.getElementById("grid").innerHTML = printers.map(cardHtml).join("");
+  const n = s => printers.filter(p=>p.status===s).length;
+  const time = new Date().toLocaleTimeString(lang==="pt"?"pt-BR":"en-US",
+    {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  document.getElementById("summary").innerHTML =
+    `<span><b>${n("printing")}</b> ${t("printing")}</span><span><b>${n("paused")}</b> ${t("paused")}</span>`+
+    `<span><b>${n("idle")}</b> ${t("idle")}</span><span>${t("updated")} <b>${time}</b></span>`;
+}
+// Simulated live updates: printing jobs advance, temperatures jitter slightly.
+setInterval(()=>{
+  for(const p of printers){
+    if(p.status!=="printing") continue;
+    p.progress = Math.min(100, p.progress + 0.06);
+    p.layer = Math.min(p.layers, Math.floor(p.layers * p.progress/100));
+    p.etaMin = Math.max(0, p.etaMin - 1/60);
+    p.nozzle = p.nozzleTarget + (Math.random()*2-1);
+    p.bed = p.bedTarget + (Math.random()*1.2-0.6);
+    if(p.progress>=100){ p.status="idle"; delete p.file; p.fileKey="ready"; p.noteKey="justFinished";
+      p.progress=0; p.layer=0; p.layers=0; p.etaMin=0; }
+  }
+  render();
+},1000);
+render();
+</script>
+</body>
+</html>
