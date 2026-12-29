@@ -4,8 +4,9 @@ A local-first dashboard for monitoring a fleet of Bambu Lab A1 3D printers —
 status, progress, layers, remaining time, temperatures, AMS filament and a
 camera snapshot for every printer, in a single responsive page.
 
-**Live demo (simulated data):** published with GitHub Pages from the `docs/`
-folder of this repository.
+**Live demo (simulated data):**
+[lucasphp.github.io/bambu-fleet-dashboard](https://lucasphp.github.io/bambu-fleet-dashboard/)
+— bilingual PT/EN, published with GitHub Pages from the `docs/` folder.
 
 ## Why local-first
 
